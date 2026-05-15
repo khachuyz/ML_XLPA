@@ -1,0 +1,16 @@
+# Generated data files
+*.npz
+*.npy
+
+# Model checkpoints
+*.pt
+*.pkl
+
+# Results folders
+runs/
+results_xgb/
+results_cnn/
+
+# Python cache
+__pycache__/
+*.pyc
