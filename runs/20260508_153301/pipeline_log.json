@@ -1,0 +1,25 @@
+{
+  "timestamp": "20260508_153301",
+  "n_patterns": 100000,
+  "seed": 42,
+  "data_gen_time": "37m 38s",
+  "xgb_time": "2m 23s",
+  "xgb_test_r2": {
+    "m": 0.1165,
+    "sigma": 0.7498,
+    "rho": 0.0715,
+    "R_star": 0.0983,
+    "alpha": 0.145,
+    "beta": 0.0047
+  },
+  "cnn_time": "114m 22s",
+  "cnn_test_r2": {
+    "m": 0.161,
+    "sigma": 0.5517,
+    "rho": -0.1252,
+    "R_star": 0.1123,
+    "alpha": 0.0969,
+    "beta": -0.051
+  },
+  "total_time": "154m 50s"
+}
