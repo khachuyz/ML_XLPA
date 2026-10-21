@@ -1,0 +1,366 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\usetheme{Madrid}
+\usecolortheme{default}
+\setbeamertemplate{navigation symbols}{}
+\usepackage[utf8]{inputenc}
+\usepackage{booktabs,amsmath,graphicx,xcolor}
+\graphicspath{{./figures/}{./}}
+
+\newcommand{\figorbox}[2]{%
+  \IfFileExists{figures/#1}{\includegraphics[#2]{figures/#1}}{%
+  \IfFileExists{#1}{\includegraphics[#2]{#1}}%
+  {\fbox{\parbox[c][3cm][c]{0.8\linewidth}{\centering\small Figure \texttt{\detokenize{#1}} not found}}}}}
+\newcommand{\fail}{\textcolor{red!70!black}{\textbf{FAIL}}}
+
+\title[ML-XLPA for HCP: final semester]{ML-XLPA for HCP Nanostructures}
+\subtitle{Diagnosis of last semester's results and plan for the final semester}
+\author[N.\,K.\,Huy]{Nguyen Khac Huy}
+\institute[ELTE]{MSc Applied Mathematics, ELTE}
+\date{October 2026}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Outline}
+  \tableofcontents
+\end{frame}
+
+%=====================================================================
+\section{Summary}
+%=====================================================================
+\begin{frame}{Summary: the bottom line}
+\begin{itemize}
+  \item The low $R^2$ values reported last semester ($m$, $\rho$, $R^*$, $\alpha$, $\beta$ all $<0.15$)
+        are \textbf{not} evidence that HCP microstructure is unlearnable.
+  \item The synthetic training patterns contain \textbf{no Bragg peaks}: the forward model
+        (\texttt{hcp\_generator.py}) has several implementation errors. It fails all 9 basic physics checks.
+  \item Last semester's explanation (overlapping peaks merging into smooth envelopes)
+        does not hold: even large crystallites with few defects give a featureless curve.
+  \item A corrected generator (\texttt{hcp\_generator\_v2.py}, 17 unit tests passing) with XGBoost on 20k patterns gives
+        $R^2 \approx 0.98$--$1.00$ for $\rho$, $\alpha$, $\beta$ and $0.93$ for the area-weighted size.
+        At 1\% noise these stay at $0.91$--$0.99$.
+  \item \textbf{Proposal:} validate the corrected forward model against CMWP, then retrain with
+        identifiable outputs, then test on real data if it is available.
+\end{itemize}
+\end{frame}
+
+%=====================================================================
+\section{Overview}
+%=====================================================================
+\begin{frame}{Project goal and scope}
+\begin{itemize}
+  \item \textbf{Goal:} extend ML-XLPA (Nagy et al.\ 2022, FCC) to hexagonal (HCP)
+        materials, so that combinatorial libraries can be mapped quickly.
+  \item \textbf{Three tasks from the project description:}
+  \begin{enumerate}
+    \item ML line-profile method for HCP, trained on synthetic diffractograms
+    \item Robustness to real-measurement effects: peak shifts, intensity variation, noise
+    \item Structural mapping of real composition libraries
+  \end{enumerate}
+  \item \textbf{Status:} this is the final semester. Task 1 was not working,
+        and tasks 2 and 3 depend on it.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{What was delivered last semester}
+\begin{columns}[T]
+\column{0.5\textwidth}
+\textbf{Delivered}
+\begin{itemize}\small
+  \item End-to-end pipeline: sampling $\rightarrow$ generator $\rightarrow$ augmentation
+        $\rightarrow$ preprocessing $\rightarrow$ XGBoost / 1D-CNN $\rightarrow$ evaluation
+  \item 100k-pattern dataset; XGBoost results; plotting tools
+  \item Public repository
+\end{itemize}
+\column{0.5\textwidth}
+\textbf{Reported test $R^2$ (XGBoost, $N=10^5$)}\\[2pt]
+\small
+\begin{tabular}{lcc}
+\toprule
+Param. & $R^2$ & Target \\
+\midrule
+$m$ & 0.114 & $>0.88$\\
+$\sigma$ & 0.756 & $>0.90$\\
+$\rho$ & 0.084 & $>0.80$\\
+$R^*$ & 0.085 & $>0.75$\\
+$\alpha$ & 0.145 & $>0.85$\\
+$\beta$ & 0.010 & $>0.85$\\
+\bottomrule
+\end{tabular}
+\end{columns}
+\vspace{4pt}
+\small For comparison, the cubic method (4 parameters, 5 peaks) reached high $R^2$ on synthetic data.
+\end{frame}
+
+%=====================================================================
+\section{Analysis results}
+%=====================================================================
+\begin{frame}{Symptom: the training patterns have no diffraction peaks}
+\begin{columns}[c]
+\column{0.55\textwidth}
+\figorbox{diffractogram_overview.png}{width=\linewidth}
+\column{0.45\textwidth}
+\small
+\begin{itemize}
+  \item Ti has peaks at $\kappa \approx 3.91,\,4.27,\,4.46,\,5.80,\dots$ nm$^{-1}$; none are visible.
+  \item \textbf{Single-peak test:} the (100) peak from the current code has its maximum
+        at $\kappa=14$ (should be $3.91$), and its width spans the whole
+        0--14 nm$^{-1}$ domain.
+  \item The models were therefore regressing on the shape of a smooth envelope.
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Current vs.\ corrected generator, same parameters}
+\centering
+\figorbox{fig_generator_compare.pdf}{height=0.75\textheight}\\
+\small Dotted lines mark the expected HCP peak positions $\kappa_{hkl}$ for Ti.
+\end{frame}
+
+\begin{frame}{Root causes in the forward model (\texttt{hcp\_generator.py})}
+\scriptsize
+\begin{tabular}{p{0.2\linewidth}p{0.4\linewidth}p{0.3\linewidth}}
+\toprule
+Component & Problem & Effect\\
+\midrule
+Peak placement & The profile is computed on a $\kappa$ grid but interpolated
+  against the $L$ grid (nm), and the phase factor also shifts it to $-\kappa_{hkl}$ & No peaks at
+  $\kappa_{hkl}$; profiles stretched about $21\times$ \\
+Fault term $A_f$ & Exponent is $+\pi\,\mathrm{FWHM}\,|L|$, so $|A_f|$ \emph{grows}
+  (up to $7\times10^{7}$); it also uses cubic-style shifts and has no $l$ dependence & Artificial
+  ripples; physics wrong for HCP \\
+Size term $A_S$ & Multiplies by $e^{+8.125\sigma^2}$ and $e^{+10.125\sigma^2}$ where DifFault
+  Eq.~4 divides; values are clipped to $[0,1]$ & Non-physical for $\sigma \gtrsim 0.3$ \\
+Wilkens $f(\eta)$ & Only the $\int_0^{\eta}\arcsin x/x\,dx$ piece is implemented
+  ($f\to 0$ as $\eta\to 0$) & Wrong dislocation profile shape; $\rho$ and $R^*$ affected \\
+Contrast factor & Uses a cubic-like $\Gamma$; (00$l$) gets the same $C$ as ($hk$0) & Loses the
+  $hkl$ anisotropy that separates size from strain \\
+Reflections, intensities & $l_{\max}=4$ misses peaks above about 11 nm$^{-1}$; intensities are
+  random $U(0.05,1)$, shared within each 1000-pattern chunk & Unphysical peak ratios \\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+\begin{frame}{Diagnostic run on the current generator (\texttt{diagnose\_v1.py})}
+\scriptsize
+\centering
+\begin{tabular}{p{0.42\linewidth}p{0.42\linewidth}c}
+\toprule
+Check & Measured (current code) & \\
+\midrule
+Single peak maximum at $\kappa_{hkl}=3.914$ & found at 14.000 nm$^{-1}$ & \fail\\
+Pattern shows peaks at reflections & 0 prominent maxima for 21 reflections & \fail\\
+$A_S$ monotone, $\sigma=0.1$ & $A(20)=0.54$ (reference 0.07) & \fail\\
+$A_S$ monotone, $\sigma=0.5$ & $A(1)=0.54$, $A(5)=0$ (reference 0.97, 0.84) & \fail\\
+$A_S$ monotone, $\sigma=0.8$ & $A(5)=0$, $A(20)=1$ (reference 0.94, 0.77) & \fail\\
+$|A_f(L)|\le 1$ & $\max|A_f| = 6.7\times10^{7}$ & \fail\\
+Wilkens $f(\eta)$ large at small $\eta$ & $f(0.01)=0.01$ (reference 5.66) & \fail\\
+$C(100)\neq C(002)$ & both 0.280 & \fail\\
+$L_{\max} > 3\langle x\rangle_{\text{area}}$ ($m=60$, $\sigma=0.5$) & $L_{\max}=146$ nm (needs $>337$) & \fail\\
+\bottomrule
+\end{tabular}\\[6pt]
+\small The corrected \texttt{hcp\_generator\_v2.py} passes all 17 tests in \texttt{test\_forward\_model.py}.
+\end{frame}
+
+\begin{frame}{Fourier terms: current code (dashed) vs.\ reference form (solid)}
+\centering
+\figorbox{fig_terms.pdf}{width=\linewidth}\\[4pt]
+\small A Fourier amplitude must satisfy $A(0)=1$, $|A(L)|\le 1$, and decrease with $|L|$.
+The current $A_S$ and $A_f$ violate this.
+\end{frame}
+
+\begin{frame}{Why $\sigma$ appeared to be learnable}
+\begin{itemize}
+  \item In the current code, $A_S$ changes \emph{drastically and non-physically} with $\sigma$:
+        it collapses to 0 at small $L$ and jumps back to 1 at larger $L$ because of clipping.
+  \item That artefact is the ``distinctive Fourier oscillation'' signature seen in the sensitivity plots.
+  \item So $R^2(\sigma)=0.76$ most likely measures a bug, not physics.
+  \item Physically, $m$ and $\sigma$ are strongly coupled. The peak shape mainly fixes the
+        \textbf{area-weighted mean size} $\langle x\rangle_{\text{area}} = m\,e^{2.5\sigma^2}$,
+        which is also what the cubic paper reported.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Dataset and ML design issues (secondary, but they matter)}
+\small
+\begin{itemize}
+  \item \textbf{Noise:} 1\% of the maximum, which is $100\times$ the cubic paper's 0.01\%.
+  \item \textbf{Jitter:} a global shift of up to $\pm 1.5\%$ of the \emph{whole range}
+        ($\pm 0.2$ nm$^{-1}$), larger than typical peak widths ($\sim$0.02--0.05 nm$^{-1}$).
+        Tree models on raw pixels are not shift-invariant.
+  \item \textbf{Resolution:} 1024 points over 13 nm$^{-1}$ gives 0.0127 nm$^{-1}$ per pixel,
+        so peaks for $m \approx 60$ nm are only 1--2 pixels wide.
+  \item \textbf{Identifiability:} 6 free outputs, including $R^*$, which trades off with $\rho$.
+        The cubic method fixed $R^*$, $C_{h00}$ and $q$ and predicted 4 parameters.
+  \item \textbf{Ranges:} $m \in [8,60]$ nm with $\sigma$ up to 0.8 gives area-weighted sizes
+        up to about 300 nm, beyond any practical Fourier range for this setup.
+  \item \textbf{Preprocessing mismatch:} training skips ARPLS, while real data would go through it.
+  \item \textbf{Documentation:} the report says 80/20 split and 300 trees, the code uses 70/10/20
+        and 500; README has unresolved merge-conflict markers; no CNN results are reported.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Evidence: corrected generator, same ML method}
+\small
+\texttt{hcp\_generator\_v2.py} (Ti constants, 12 reflections in 3.6--9.6 nm$^{-1}$,
+$\pm0.2\%$ per-peak position and $\pm2\%$ intensity jitter, 768 points).
+20k patterns, 80/20 split, one XGBoost per target (300 trees, depth 6). Test $R^2$:\\[4pt]
+\centering
+\begin{tabular}{lcccc}
+\toprule
+ & Last semester & 6 free & $R^*$ fixed & $R^*$ fixed \\
+Noise & 1\% & 0.01\% & 0.01\% & 1\% \\
+\midrule
+$m$ & 0.11 & 0.70 & 0.71 & 0.68\\
+$\sigma$ & 0.76 & 0.26 & 0.34 & 0.26\\
+$\log\langle x\rangle_{\text{area}}$ & -- & 0.93 & -- & 0.91\\
+$\rho$ & 0.08 & 0.98 & 1.00 & 0.995\\
+$R^*$ & 0.09 & 0.64 & fixed & fixed\\
+$\alpha$ & 0.15 & 0.995 & 0.995 & 0.99\\
+$\beta$ & 0.01 & 0.98 & 0.98 & 0.91\\
+\bottomrule
+\end{tabular}\\[4pt]
+\raggedright\scriptsize
+\textbf{Caveats:} the formulas in v2 still need validation against CMWP. The high
+$\alpha$ and $\beta$ reflect an idealised Warren model with fixed, known peak intensities;
+real data will be harder. These numbers show the bottleneck was the forward model; they are not final results.
+\end{frame}
+
+%=====================================================================
+\section{What to do next}
+%=====================================================================
+\begin{frame}{Priority 1: validate the corrected forward model}
+\begin{itemize}
+  \item \textbf{Done:} \texttt{hcp\_generator\_v2.py} with corrected peak placement, $A_S$,
+        Wilkens $f^*(\eta)$, HCP contrast factor $x=\tfrac23\big(l/(\kappa a)\big)^2$,
+        HCP Warren faults, full reflection list with multiplicity $\times\,|F|^2$ weights.
+  \item \textbf{Done:} 17 unit tests: $A(0)=1$, $|A|\le 1$, monotone; peak at $\kappa_{hkl}$;
+        unit area; initial slope $-1.5/\langle x\rangle_{\text{area}}$; single-sphere limit;
+        Williamson--Hall behaviour; fault selection rules; Fourier range.
+  \item \textbf{To do:} check formulas and Ti constants with you; get $C_{hk0}$, $q_1$, $q_2$ from ANIZC or CMWP.
+  \item \textbf{To do, decisive:} fit generated patterns with CMWP and recover the inputs,
+        as in Nagy et al.\ (2022), Fig.~4.
+  \item \textbf{To do:} extend $L_{\max}$ (currently 512 nm) or narrow the $\sigma$ range to cover all sampled sizes.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Priority 2--4: data, outputs, models}
+\small
+\textbf{2. Dataset redesign}
+\begin{itemize}
+  \item Physical peak intensities (multiplicity $\times\,|F|^2$, or fixed to the target sample), with $\pm2\%$ per pattern
+  \item Per-peak position jitter of about 0.1--0.5\%, not a global $\pm0.2$ nm$^{-1}$ shift
+  \item Sample noise across a range (0.01\%--1\%) and report $R^2$ against noise level
+  \item Restrict the $\kappa$ window to measured peaks, with finer sampling
+\end{itemize}
+\textbf{3. Identifiable outputs}
+\begin{itemize}
+  \item Predict $\langle x\rangle_{\text{area}}$ (and possibly $\sigma$), $\rho$, $\alpha$, $\beta$
+  \item Fix $R^*$ (or predict $M=R^*\sqrt{\rho}$), and fix $C_{hk0}$, $q_1$, $q_2$ for the material
+\end{itemize}
+\textbf{4. Models}
+\begin{itemize}
+  \item XGBoost baseline first, then 1D-CNN; add per-peak physics features (widths, ratios)
+  \item Ablations: noise, jitter, number of free parameters; uncertainty estimates
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Priority 5: real data, and a fallback}
+\begin{itemize}
+  \item \textbf{If real HCP data with CMWP results are available:}
+  \begin{itemize}
+    \item Match the instrument profile, background and preprocessing used in training
+    \item Compare ML predictions with CMWP point by point, then produce a map
+  \end{itemize}
+  \item \textbf{If not, or too late:} a solid synthetic study is still a full deliverable:
+  \begin{itemize}
+    \item Validated HCP generator (CMWP round-trip)
+    \item Learnability vs.\ noise, jitter and parameter set
+    \item Honest limits: which HCP parameters are identifiable from which peaks
+  \end{itemize}
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Proposed timeline (remaining semester)}
+\small
+\begin{tabular}{p{0.24\linewidth}p{0.68\linewidth}}
+\toprule
+When & Work \\
+\midrule
+Late Oct -- mid Nov & Review v2 formulas with supervisor; CMWP round-trip on a few patterns; material constants \\
+Mid -- late Nov & New dataset; XGBoost baseline; ablations (noise, jitter, free parameters) \\
+Early Dec & 1D-CNN; real-data preprocessing (if data available) \\
+Mid Dec -- Jan & Real-data comparison or extended synthetic study; write-up \\
+\bottomrule
+\end{tabular}\\[6pt]
+Milestone to agree on: \textbf{generator validated by mid-November}, before any further ML work.
+\end{frame}
+
+%=====================================================================
+\section{Questions and risks}
+%=====================================================================
+\begin{frame}{Questions for the professor}
+\begin{enumerate}
+  \item Is there real HCP data (Ti, Zr, Mg?) with CMWP evaluations available this semester?
+  \item Which material and slip-system mix should set $C_{hk0}$, $q_1$, $q_2$?
+  \item Can we check the HCP Warren fault formulas and the Wilkens implementation together,
+        or with the DifFault authors?
+  \item Is it acceptable to fix $R^*$ (as in the cubic work) and predict the area-weighted size
+        instead of $m$ and $\sigma$ separately?
+  \item Fault convention: in Warren's HCP notation $\beta$ is a growth-fault probability; which convention should we use?
+  \item What is the expected deliverable: thesis chapter only, or a paper-ready validation?
+  \item Can I run CMWP myself to validate the generated patterns?
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Risks and how to handle them}
+\small
+\begin{tabular}{p{0.38\linewidth}p{0.54\linewidth}}
+\toprule
+Risk & Mitigation \\
+\midrule
+Remaining errors in the HCP formulas & Unit tests and CMWP round-trip before training \\
+No real data in time & Synthetic-only deliverable with a clear identifiability study \\
+$\alpha$ vs.\ $\beta$ not separable in real data & Report the combined fault parameter; flag it as a limit \\
+Synthetic-to-real gap & Instrument profile, realistic noise and background in training; same preprocessing at inference \\
+Time & Freeze scope by mid-November; CNN is optional \\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+%=====================================================================
+\appendix
+\section*{Appendix}
+%=====================================================================
+\begin{frame}{Appendix: formulas in \texttt{hcp\_generator\_v2.py} (to be verified)}
+\scriptsize
+\textbf{Size (volume-weighted log-normal spheres):} with $z=\ln(|L|/m)/(\sqrt2\sigma)$,
+\[
+A_S = \tfrac12\,\mathrm{erfc}\!\big(z-\tfrac{3}{\sqrt2}\sigma\big)
+- \tfrac{3|L|}{4m}e^{-2.5\sigma^2}\mathrm{erfc}\!\big(z-\sqrt2\sigma\big)
++ \tfrac{|L|^3}{4m^3}e^{-4.5\sigma^2}\mathrm{erfc}(z)
+\]
+\textbf{Dislocations:} $A_d=\exp\!\big(-\tfrac{\pi}{2}\rho b^2 L^2 \kappa^2 \bar C f^*(\eta)\big)$,
+$\eta=\tfrac12 e^{-1/4}|L|/R^*$, with the full Wilkens (1970) $f^*(\eta)$
+(logarithmic as $\eta\to0$, $\sim 512/(90\pi\eta)$ for $\eta\ge1$).\\[3pt]
+\textbf{HCP contrast factor (Dragomir \& Ung\'ar 2002):}
+$\bar C = C_{hk0}\,(1+q_1x+q_2x^2)$, \; $x=\tfrac23\big(l/(\kappa a)\big)^2$.\\[3pt]
+\textbf{HCP planar faults (Warren 1969):} only for $h-k\neq3N$, $l\neq0$; Lorentzian, no shift;
+\[
+\mathrm{FWHM}_\kappa = \frac{|l|}{\kappa c^2}\times
+\begin{cases} 3\alpha+3\beta, & l \text{ even}\\ 3\alpha+\beta, & l \text{ odd}\end{cases},
+\qquad A_f=e^{-\pi\,\mathrm{FWHM}_\kappa |L|}.
+\]
+\textbf{Peak:} $I_{hkl}(\kappa)=\mathcal{F}^{-1}[A_SA_dA_f](\kappa-\kappa_{hkl})$, on local offsets.
+\end{frame}
+
+\begin{frame}{Appendix: sensitivity plot from last semester}
+\centering
+\figorbox{sensitivity.png}{width=\linewidth}\\
+\small The curves change only in envelope shape; there are no peaks at $\kappa_{hkl}$.
+\end{frame}
+
+\end{document}

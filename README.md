@@ -1,4 +1,4 @@
-<<<<<<< HEAD
+
 # ML-XLPA for HCP Structures
 
 **Machine Learning-based X-ray Line Profile Analysis for hexagonal (HCP) crystals.**
@@ -145,6 +145,4 @@ hcp_xlpa/
 3. Warren B.E. (1969) *X-ray Diffraction*. Dover. — HCP fault model
 4. Wilkens M. (1970) *Phys. Status Solidi (a)* 2, 359–370 — Dislocation broadening
 5. Dragomir & Ungár (2002) *J. Appl. Cryst.* 35, 556–564 — HCP contrast factors
-=======
-# ML_XLPA
->>>>>>> c8612e8fb8881a46e0d31558ddea6760cc51ce48
+

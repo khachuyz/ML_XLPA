@@ -155,6 +155,8 @@ def _run_demo(n: int, out_dir: str):
     from generate_dataset import generate_dataset
     from xgb_model import XGBMultiRegressor
 
+    os.makedirs(out_dir, exist_ok=True)
+
     print("Step 1/3  Generating dataset …")
     patterns, labels = generate_dataset(
         n=n, out_path=f"{out_dir}/demo_dataset.npz",
