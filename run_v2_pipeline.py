@@ -1,24 +1,4 @@
-"""
-run_v2_pipeline.py
-==================
-End-to-end v2 pipeline for the final-semester synthetic study.
 
-Design choices (steps 1-3 of the Oct 2026 plan):
-  * hcp_generator_v2 (Bragg peaks present; 17/17 physics tests pass)
-  * Realistic augmentation (cubic-paper level):
-        pos_jitter = 0.002   (0.2% relative peak shift)
-        int_jitter = 0.02    (2% intensity perturbation; via V2.generate)
-        noise      = 1e-4    (0.01% Gaussian, 100x lower than v1 baseline)
-  * Reduced output set with R* fixed:
-        targets = [log <x>_area, rho, alpha, beta]
-        (<x>_area = m exp(2.5 sigma^2); R* = 8 nm, as in the prototype)
-  * XGBoost and 1D-CNN trained on the SAME train/test split for fair
-    model-to-model comparison and against last semester's baseline
-    (v1, 6 params, N=100k, R2: m=0.114, sigma=0.756, rho=0.084,
-                              R*=0.085, alpha=0.145, beta=0.010).
-
-Outputs land in results_v2/.
-"""
 from __future__ import annotations
 
 import argparse
