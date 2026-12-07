@@ -1,0 +1,237 @@
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{metropolis}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{amsmath}
+
+\definecolor{good}{HTML}{2E7D32}
+\definecolor{bad}{HTML}{C62828}
+\definecolor{accent}{HTML}{1565C0}
+
+\title{ML-XLPA for HCP: v2 pipeline results}
+\subtitle{Synthetic study, first end-to-end run}
+\date{December 2026}
+
+\begin{document}
+
+\maketitle
+
+% =====================================================================
+\begin{frame}{Summary}
+\begin{itemize}
+  \item Last semester (v1): four of six parameters not recoverable
+    ($R^2 < 0.15$ for $m, \rho, R^*, \alpha, \beta$).
+  \item Diagnosed cause: forward model had no Bragg peaks
+    (five independent implementation errors).
+  \item Corrected forward model (v2) + reduced output set
+    + realistic augmentation $\Rightarrow$ \textbf{all four v2 targets
+    now $R^2 > 0.95$} on the test set.
+  \item Synthetic study only. No real-data validation yet.
+\end{itemize}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Notation}
+\footnotesize
+\begin{columns}[T]
+\column{0.5\textwidth}
+\textbf{Diffraction geometry}
+\begin{itemize}\footnotesize
+  \item $\kappa = 2\sin\theta / \lambda$~[nm$^{-1}$] --- scattering vector
+  \item $\lambda, \theta$ --- wavelength, Bragg angle
+  \item $(hkl)$ --- Miller indices of a reflection
+  \item $a, c$ --- HCP lattice parameters~[nm]
+  \item $\kappa_{hkl} = 1/d_{hkl}$ --- reflection position
+\end{itemize}
+
+\vspace{4pt}
+\textbf{Predicted parameters}
+\begin{itemize}\footnotesize
+  \item $m$ --- log-normal median crystallite size [nm]
+  \item $\sigma$ --- log-normal variance ($\sqrt{\cdot}$)
+  \item $\langle x\rangle_{\mathrm{area}} = m\, e^{2.5\sigma^2}$ --- area-weighted mean size
+  \item $\rho$ --- dislocation density~[nm$^{-2}$]
+  \item $R^*$ --- dislocation outer cut-off radius~[nm]
+  \item $\alpha, \beta$ --- stacking and twin fault probabilities
+\end{itemize}
+
+\column{0.5\textwidth}
+\textbf{Line-profile model}
+\begin{itemize}\footnotesize
+  \item $A(L) = A_S(L)\,A_d(L)\,A_f(L)$ --- Fourier coefficients
+  \item $A_S$ --- size (log-normal spheres)
+  \item $A_d$ --- dislocation (Wilkens)
+  \item $A_f$ --- planar fault (Warren HCP)
+  \item $f^*(\eta)$ --- Wilkens restriction function
+  \item $\eta = L\, e^{-1/4}/(2R^*)$ --- reduced length
+  \item $\bar C_{hkl} = C_{hk0}(1 + q_1 x + q_2 x^2)$ --- contrast factor
+\end{itemize}
+
+\vspace{4pt}
+\textbf{Methods / metrics}
+\begin{itemize}\footnotesize
+  \item XLPA --- X-ray line profile analysis
+  \item CMWP --- Convolutional Multiple Whole Profile fit
+  \item XGBoost, 1D-CNN --- the two ML models
+  \item $R^2$ --- coefficient of determination (test set)
+\end{itemize}
+\end{columns}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{The three fixes}
+\begin{enumerate}
+  \item \textbf{Forward model (v2)}:
+    \begin{itemize}\footnotesize
+      \item Peak placement on local $\kappa$-grid around $\kappa_{hkl}$
+      \item Size term $A_S$: full log-normal moment expression
+      \item Full Wilkens $f^*(\eta)$
+      \item Dragomir--Ung\'ar contrast factor variable
+      \item Warren fault term: decaying Fourier amplitude
+      \item 17 physics unit tests passing
+    \end{itemize}
+  \item \textbf{Identifiable output set}: fix $R^* = 8$~nm;
+    predict $\log\langle x\rangle_{\mathrm{area}}$ instead of $(m, \sigma)$.
+    4 targets instead of 6.
+  \item \textbf{Augmentation at cubic-paper level}:
+    noise $10^{-4}$ (was $10^{-2}$), position jitter $0.002$ (relative).
+\end{enumerate}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{v1 baseline (last semester)}
+\centering
+\small
+\begin{tabular}{lcc}
+\toprule
+Parameter & Achieved $R^2$ & Target $R^2$ \\
+\midrule
+$m$      & \textcolor{bad}{0.114} & $>0.88$ \\
+$\sigma$ & 0.756 & $>0.90$ \\
+$\rho$   & \textcolor{bad}{0.084} & $>0.80$ \\
+$R^*$    & \textcolor{bad}{0.085} & $>0.75$ \\
+$\alpha$ & \textcolor{bad}{0.145} & $>0.85$ \\
+$\beta$  & \textcolor{bad}{0.010} & $>0.85$ \\
+\bottomrule
+\end{tabular}
+\vspace{6pt}
+\begin{itemize}\footnotesize
+  \item XGBoost, $N = 100{,}000$ patterns, 6 free parameters
+  \item Only $\sigma$ was anywhere near the target.
+\end{itemize}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{v2 results (test set, $N = 50{,}000$)}
+\centering
+\small
+\begin{tabular}{lccc}
+\toprule
+Target & v2 XGBoost & v2 CNN & v1 (XGBoost) \\
+\midrule
+$\log\langle x\rangle_{\mathrm{area}}$ & \textcolor{good}{\textbf{0.957}} & \textcolor{good}{\textbf{0.964}} & --- \\
+$\rho$   & \textcolor{good}{\textbf{0.999}} & \textcolor{good}{\textbf{0.996}} & 0.084 \\
+$\alpha$ & \textcolor{good}{\textbf{0.997}} & \textcolor{good}{\textbf{0.996}} & 0.145 \\
+$\beta$  & \textcolor{good}{\textbf{0.986}} & \textcolor{good}{\textbf{0.971}} & 0.010 \\
+\bottomrule
+\end{tabular}
+\vspace{6pt}
+\begin{itemize}\footnotesize
+  \item Half the training data (50k vs 100k), all four targets above project target.
+  \item XGBoost and CNN essentially tied; XGBoost slightly better on
+        $\rho, \alpha, \beta$, CNN slightly better on
+        $\log\langle x\rangle_{\mathrm{area}}$.
+  \item Lift is almost entirely from the forward-model fix,
+        not from model capacity.
+\end{itemize}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{v2 vs v1 (shared parameters)}
+\centering
+\includegraphics[width=0.78\linewidth]{compare_v2_vs_v1.png}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{XGBoost test-set scatter}
+\centering
+\includegraphics[width=\linewidth]{xgb_scatter.png}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{What v2 captures vs.\ what it ignores}
+\footnotesize
+\begin{columns}[T]
+\column{0.48\textwidth}
+\textbf{\textcolor{good}{Captured (same as real data)}}
+\begin{itemize}\footnotesize
+  \item Peak positions from HCP geometry
+        ($d_{hkl}$, systematic absences, multiplicity)
+  \item Size broadening (log-normal crystallites)
+  \item Dislocation broadening (Wilkens, with HCP contrast factors)
+  \item Planar-fault broadening (Warren HCP: stacking + twin)
+  \item Debye--Waller-like intensity falloff
+  \item Small random position shifts, intensity perturbations
+  \item Gaussian noise
+\end{itemize}
+
+\column{0.48\textwidth}
+\textbf{\textcolor{bad}{Ignored (real data has these)}}
+\begin{itemize}\footnotesize
+  \item \textbf{Instrumental broadening} --- slits, sample displacement, axial divergence
+  \item \textbf{Realistic background} --- air scattering, fluorescence, Compton, amorphous phases
+  \item \textbf{Preferred orientation (texture)} --- real intensities deviate from multiplicity $\times |F|^2$
+  \item \textbf{K$\alpha_1/$K$\alpha_2$ doublet} --- every peak split in two
+  \item \textbf{Peak asymmetry}
+  \item \textbf{Material-specific contrast factors} ($C_{hk0}, q_1$ are Ti placeholders)
+\end{itemize}
+\end{columns}
+\vspace{4pt}
+\textbf{\textcolor{accent}{Implication:}} v2 captures the physics XLPA \emph{uses}; it ignores instrument and specimen effects that make real patterns differ from textbook. A model trained on v2 will misattribute those extra distortions to size / $\rho$ / faults on real data.
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Caveats}
+\begin{itemize}
+  \item \textbf{Generator trust.} v2's physics constants
+    ($C_{hk0}, q_1$) are Ti-like placeholders. A CMWP cross-check
+    on a few generated patterns is still outstanding.
+  \item \textbf{Scope reduction.} Fixing $R^*$ and predicting
+    $\log\langle x\rangle_{\mathrm{area}}$ instead of $(m, \sigma)$
+    is defensible on identifiability grounds but is a reduction
+    from the original task.
+  \item \textbf{No real data.} Task 3 of the project description
+    (structural mapping of real composition libraries) remains open.
+  \item High synthetic $R^2$ validates the method against its own
+    forward model, not against a real diffractometer.
+\end{itemize}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Proposed plan for the remaining semester}
+\begin{enumerate}
+  \item CMWP cross-check: generate 5--10 v2 patterns, fit with CMWP,
+        confirm recovered parameters match inputs.
+  \item (If a real HCP measurement is available) one composition map
+        with v2 + XGBoost.
+  \item Write-up: synthetic study, framed against the v1 baseline,
+        with the identifiability discussion up front.
+  \item Optional: material-specific contrast factors from ANIZC,
+        instead of Ti placeholders.
+\end{enumerate}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Questions}
+\begin{itemize}
+  \item Is real HCP XRD data available for the project, or should the
+        deliverable stay purely synthetic?
+  \item Is fixing $R^*$ (and reporting $\log\langle x\rangle_{\mathrm{area}}$
+        instead of $m$ and $\sigma$ separately) acceptable scope?
+  \item For CMWP cross-check: is there an existing CMWP setup
+        we can use for Ti, or should we set one up?
+\end{itemize}
+\end{frame}
+
+\end{document}
